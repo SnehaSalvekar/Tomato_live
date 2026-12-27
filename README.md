@@ -31,7 +31,7 @@ Public registration supports `customer`, `restaurant` and `rider`; admin self-re
 
 ## Lifecycle and dispatch safety
 
-Lifecycle: `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`. Payment must be SUCCEEDED before restaurant acceptance. Dispatch is queued to Celery, never performed in the order-status HTTP request. A PostgreSQL order-row lock prevents competing workers from creating multiple active offers for one order. Acceptance locks the offer, order and rider, verifies expiry/status/ownership/capacity, and increments rider load atomically. Offers expire after `OFFER_TIMEOUT_SECONDS`; scheduled Celery tasks advance to the next rider. Late acceptance is rejected.
+Lifecycle: `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`. Payment must be SUCCEEDED before restaurant acceptance. Dispatch is queued to Celery, not performed inside the order-status HTTP request. PostgreSQL row locking and atomic rider capacity checks protect assignment. Offers expire after `OFFER_TIMEOUT_SECONDS`, and late acceptance is rejected. Automatic retry after offer expiry needs further integration verification.
 
 ## Tests
 
@@ -54,27 +54,27 @@ Do not commit `.env`; use `.env.example` only. Rotate any credentials that were 
 
 Evaluation accounts are generated dynamically using:
 
-POST /api/eval/actors
+`POST /api/eval/actors`
 
-Set ENABLE_EVAL_ACTORS=true on the evaluation deployment.
+Set `ENABLE_EVAL_ACTORS=true` on the evaluation deployment.
 
-The endpoint returns customer, restaurant and rider IDs
-along with JWT access tokens.
-
-Use the returned tokens as Bearer tokens for protected APIs.
+The endpoint returns customer, restaurant and rider IDs with JWT access tokens. Use these tokens as Bearer tokens for protected APIs.
 
 ## AI Usage Log
 
-ChatGPT was used for:
+ChatGPT was used during development for:
+
 - Architecture discussion and code explanations.
-- Debugging and troubleshooting.
+- Coding assistance and debugging.
 - Documentation preparation.
 - API testing guidance.
 
-The developer reviewed and manually tested the implementation.
-The support module currently uses deterministic database-backed
-tools and does not integrate an external LLM.
+The developer reviewed the implementation and manually tested the API workflows.
+
+The support module uses deterministic database-backed tools:
+
+- get_order_status
 - get_rider_location
 - classify_delay_stage
 
-It does not currently use an external LLM.
+It does not currently integrate an external LLM.
