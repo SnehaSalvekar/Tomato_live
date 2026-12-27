@@ -9,7 +9,7 @@ FastAPI backend starter for order lifecycle, signed payment webhooks, background
 3. Start: `docker compose up --build`.
 4. Open `http://localhost:8000/docs`.
 
-The Compose stack runs PostgreSQL, Redis, FastAPI, and a Celery worker with an embedded beat scheduler. The scheduler expires offers every five seconds and retries READY/unassigned orders every ten seconds.
+The Compose stack runs PostgreSQL, Redis, FastAPI, and a Celery worker with an embedded beat scheduler. Scheduled offer expiry and automatic retry recovery require further integration verification.
 
 ## Required API contract
 
@@ -44,7 +44,37 @@ Run `pytest -q` in an environment with the pinned requirements installed and Pos
 - Partial: SSE polls database snapshots; it is not Redis Pub/Sub fan-out. ETA is straight-line with a fixed speed assumption, not road routing.
 - Partial: support invokes deterministic DB-backed tools and classifies observed workflow stage; there is no external LLM call and no verified physical delay-reason telemetry.
 - Not implemented: restaurant menu/catalog price validation, rate limiting, batching, surge-aware dispatch, full integration race tests, and the 100-rider/300-order load test.
+- Partial: Offer expiry and manual dispatch retry were tested. Automatic retry after expiry needs further integration verification.
 
 ## Security notes
 
 Do not commit `.env`; use `.env.example` only. Rotate any credentials that were accidentally shared. `ENABLE_EVAL_ACTORS` should be enabled only on the evaluation deployment. Keep the required webhook test secret only where the evaluator needs it.
+
+## Evaluation Test Logins
+
+Evaluation accounts are generated dynamically using:
+
+POST /api/eval/actors
+
+Set ENABLE_EVAL_ACTORS=true on the evaluation deployment.
+
+The endpoint returns customer, restaurant and rider IDs
+along with JWT access tokens.
+
+Use the returned tokens as Bearer tokens for protected APIs.
+
+## AI Usage Log
+
+ChatGPT was used for:
+- Architecture discussion and code explanations.
+- Debugging and troubleshooting.
+- Documentation preparation.
+- API testing guidance.
+
+The developer reviewed and manually tested the implementation.
+The support module currently uses deterministic database-backed
+tools and does not integrate an external LLM.
+- get_rider_location
+- classify_delay_stage
+
+It does not currently use an external LLM.
