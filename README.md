@@ -78,3 +78,59 @@ The support module uses deterministic database-backed tools:
 - classify_delay_stage
 
 It does not currently integrate an external LLM.
+
+# Tomato Live Architecture
+
+## Request and Event Flow
+
+```mermaid
+flowchart LR
+  C[Customer / Restaurant / Rider] --> API[FastAPI Order API]
+  P[Payment Provider] --> WH[Signed Payment Webhook]
+  WH --> API
+  API --> PG[(PostgreSQL)]
+  API --> R[(Redis GEO + TTL)]
+  API --> Q[Redis Celery Queue]
+  Q --> W[Celery Dispatch Worker]
+  W --> PG
+  W --> R
+  C --> SSE[SSE Tracking Endpoint]
+  SSE --> PG
+```
+
+## Main Records
+
+- `users`: identity, password hash, role.
+- `restaurants`: restaurant owner and coordinates.
+- `riders`: capacity, active load, availability, last location and heartbeat.
+- `orders` / `order_items`: customer, restaurant, lifecycle, total and delivery coordinates.
+- `payments` / `webhook_events`: payment state and idempotent provider event IDs.
+- `offers`: rider offer, status and expiry.
+- `rider_locations`: location history; Redis GEO stores latest searchable coordinates and heartbeat keys expire.
+- `idempotency_records`: customer + request key uniqueness and request fingerprint.
+
+## Concurrency and Lifecycle
+
+PostgreSQL row locks serialize dispatch for the same order and serialize acceptance against the rider row.
+
+The offer is accepted only if it is pending, has not expired, the order is READY and unassigned, and the rider has remaining capacity. Late acceptance is rejected.
+
+Celery Beat is configured to schedule offer expiry and recovery tasks. Offer expiry and manual dispatch retry were tested. Automatic re-enqueue after offer expiry needs further integration verification.
+
+A live pending offer prevents another offer from being created for the same order.
+
+The order transitions are:
+
+`PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`
+
+Restaurant acceptance is blocked until the signed payment webhook confirms the matching amount.
+
+## Trade-offs and Known Limitations
+
+- Dispatch candidates are currently selected using fresh PostgreSQL rider rows and Haversine distance. Redis GEO stores latest locations but is not the candidate query source.
+- SSE emits database snapshots every five seconds. Redis Pub/Sub fan-out is not implemented.
+- ETA uses straight-line distance and a fixed 15 km/h assumption, not road-network routing.
+- Support uses explicit database-backed tools. It does not call an external generative AI model.
+- Menu/catalog pricing is not implemented. Production must validate item prices against restaurant-owned catalog data.
+- Current tests are smoke/contract tests, not a full PostgreSQL concurrency or load test.
+- Schema creation uses SQLAlchemy `create_all`; production should use Alembic migrations.
